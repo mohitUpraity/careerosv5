@@ -17,6 +17,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE } from '../services/api';
 
 interface SyncLinkedInModalProps {
   isOpen: boolean;
@@ -73,7 +74,6 @@ export const SyncLinkedInModal: React.FC<SyncLinkedInModalProps> = ({
       const reqHeaders = { ...headers };
       delete reqHeaders['Content-Type'];
 
-      const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '';
       const res = await fetch(`${API_BASE}/api/v1/ingest/linkedin`, {
         method: 'POST',
         headers: reqHeaders,
