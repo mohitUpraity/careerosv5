@@ -13,26 +13,58 @@ class Neo4jClient:
     async def connect(self):
         if not settings.NEO4J_URI:
             logger.info("No NEO4J_URI provided. Skipping Neo4j connection.")
-            return
+            return False
 
+        driver = None
         try:
-            self.driver = AsyncGraphDatabase.driver(
+            driver = AsyncGraphDatabase.driver(
                 settings.NEO4J_URI,
                 auth=(settings.NEO4J_USERNAME, settings.NEO4J_PASSWORD)
             )
             # Verify connectivity
-            await self.driver.verify_connectivity()
-            self.is_connected = True
-            logger.info("Successfully connected to Neo4j database.")
+            await driver.verify_connectivity()
+        except Exception as e:
+            if driver:
+                try:
+                    await driver.close()
+                except Exception:
+                    pass
+            self.driver = None
+            self.is_connected = False
+            logger.warning(f"Neo4j connection unavailable ({e}). The background worker will retry.")
+            return False
+
+        self.driver = driver
+        self.is_connected = True
+        logger.info("Successfully connected to Neo4j database.")
+        try:
             await self.init_schema()
         except Exception as e:
-            self.is_connected = False
-            logger.warning(f"Neo4j connection offline or waiting for cloud credentials ({e}). Operating in graceful fallback mode.")
+            # A schema/cleanup failure should not label a healthy database connection offline.
+            logger.warning("Neo4j connected, but schema initialization failed: %s", e)
+        return True
+
+    async def check_connectivity(self):
+        """Verify the current driver and clear it when the database goes offline."""
+        if not self.driver or not self.is_connected:
+            return False
+
+        try:
+            await self.driver.verify_connectivity()
+            return True
+        except Exception as e:
+            logger.warning("Neo4j connectivity check failed (%s). Will reconnect.", e)
+            await self.close()
+            return False
 
     async def close(self):
-        if self.driver:
-            await self.driver.close()
-            self.is_connected = False
+        driver, self.driver = self.driver, None
+        self.is_connected = False
+        if driver:
+            try:
+                await driver.close()
+            except Exception as e:
+                logger.debug("Error while closing Neo4j driver: %s", e)
             logger.info("Neo4j driver closed.")
 
     async def init_schema(self):

@@ -48,6 +48,16 @@ async def keep_alive_worker():
         
         await asyncio.sleep(settings.KEEP_ALIVE_INTERVAL_SECONDS)
 
+
+async def neo4j_connection_worker():
+    """Recover from transient Aura DNS/network failures without a service restart."""
+    while True:
+        if neo4j_client.is_connected:
+            await neo4j_client.check_connectivity()
+        if not neo4j_client.is_connected:
+            await neo4j_client.connect()
+        await asyncio.sleep(30)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing CareerOS-v5 backend engine...")
@@ -55,11 +65,13 @@ async def lifespan(app: FastAPI):
     
     # Spawn background self-ping task
     keep_alive_task = asyncio.create_task(keep_alive_worker())
+    neo4j_task = asyncio.create_task(neo4j_connection_worker())
     
     yield
     
     logger.info("Shutting down CareerOS-v5 backend engine...")
     keep_alive_task.cancel()
+    neo4j_task.cancel()
     await neo4j_client.close()
 
 
