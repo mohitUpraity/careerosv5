@@ -4,6 +4,17 @@ export const API_BASE = (typeof window !== 'undefined' && (window.location.hostn
   ? ''
   : ((import.meta as any).env?.VITE_API_BASE_URL || 'https://careerosv5.onrender.com');
 
+export function getLiveWebSocketUrl(): string {
+  const configuredUrl = (import.meta as any).env?.VITE_WS_URL;
+  const baseUrl = configuredUrl || API_BASE || window.location.origin;
+  const endpoint = configuredUrl
+    ? (configuredUrl.endsWith('/api/live') ? configuredUrl : `${configuredUrl.replace(/\/$/, '')}/api/live`)
+    : new URL('/api/live', baseUrl).toString();
+  const url = new URL(endpoint);
+  url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
+
 export interface ProfileAnalysis {
   repos_count: number;
   connections_count: number;

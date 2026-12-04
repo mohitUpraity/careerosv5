@@ -23,7 +23,7 @@ import { SidePanel } from "./SidePanel";
 import { CaptionsOverlay } from "./CaptionsOverlay";
 import { FloatingReactions, FloatingReactionItem } from "./FloatingReactions";
 import { EvaluationModal } from "./EvaluationModal";
-import { API_BASE } from "../../../../services/api";
+import { API_BASE, getLiveWebSocketUrl } from "../../../../services/api";
 import { useAuth } from "../../../../context/AuthContext";
 import { Sparkles, Radio, Maximize2, Minimize2, ShieldCheck, AlertTriangle, Eye, X } from "lucide-react";
 
@@ -299,24 +299,7 @@ export const MeetingRoom: React.FC<MeetingRoomProps> = ({
       }, 500);
     });
 
-    // Determine WS URL: Supports explicit VITE_WS_URL, VITE_API_BASE_URL, or defaults to current host / Render in production
-    let wsUrl: string;
-    const envWs = (import.meta as any).env?.VITE_WS_URL;
-    const envApi = (import.meta as any).env?.VITE_API_BASE_URL;
-
-    if (envWs) {
-      wsUrl = envWs.endsWith("/api/live") ? envWs : `${envWs.replace(/\/$/, "")}/api/live`;
-    } else if (envApi && !envApi.includes("localhost") && !envApi.includes("127.0.0.1")) {
-      const wsProtocol = envApi.startsWith("https") ? "wss:" : "ws:";
-      const hostPart = envApi.replace(/^https?:\/\//, "").replace(/\/$/, "");
-      wsUrl = `${wsProtocol}//${hostPart}/api/live`;
-    } else if (typeof window !== "undefined" && window.location.hostname.includes("vercel.app")) {
-      // Running on Vercel -> connect directly to deployed Render backend WebSockets
-      wsUrl = "wss://careerosv5.onrender.com/api/live";
-    } else {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      wsUrl = `${protocol}//${window.location.host}/api/live`;
-    }
+    let wsUrl = getLiveWebSocketUrl();
 
     const params = new URLSearchParams({
       role: config.role || "",
