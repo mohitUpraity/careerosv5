@@ -18,6 +18,10 @@ services:
         sync: false
       - key: NEO4J_PASSWORD
         sync: false
+      - key: NEO4J_DATABASE
+        sync: false
+      - key: GITHUB_PERSONAL_ACCESS_TOKEN
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: GEMINI_API_KEY

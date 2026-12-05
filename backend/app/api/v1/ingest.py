@@ -64,9 +64,12 @@ async def ingest_github_repositories(
     user_email = current_user.get("email", "")
 
     if not neo4j_client.driver or not neo4j_client.is_connected:
+        await neo4j_client.ensure_connected(force=True)
+    if not neo4j_client.driver or not neo4j_client.is_connected:
+        reason = f" ({neo4j_client.last_error})" if neo4j_client.last_error else ""
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The graph database is unavailable. GitHub repositories were not synced; please try again later."
+            detail=f"The graph database is unavailable. GitHub repositories were not synced; please try again later.{reason}"
         )
 
     logger.info(f"Initiating GitHub ingestion for user {user_id} (GitHub: {username}, max_repos: {payload.max_repos}, only_unsynced: {payload.only_unsynced})")

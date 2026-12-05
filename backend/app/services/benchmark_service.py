@@ -84,7 +84,7 @@ class BenchmarkService:
         ORDER BY p.created_at DESC
         """
         try:
-            records = await neo4j_client.run_read_query(query, {"user_id": user_id})
+            records = await neo4j_client.execute_query(query, {"user_id": user_id})
             peers = []
             for r in records:
                 peers.append({
@@ -136,13 +136,13 @@ class BenchmarkService:
             try:
                 raw_repos = await github_service.fetch_user_repositories(
                     username=handle,
-                    github_token=github_token or settings.GITHUB_PERSONAL_ACCESS_TOKEN,
+                    token=github_token or settings.GITHUB_PERSONAL_ACCESS_TOKEN,
                     max_repos=10,
                     include_forks=False
                 )
                 for r in raw_repos:
-                    lang = r.get("language")
-                    if lang and lang not in extracted_skills:
+                    lang = r.get("primary_language") or r.get("language")
+                    if lang and lang not in ("General", "Unknown") and lang not in extracted_skills:
                         extracted_skills.append(lang)
                     
                     # Extract topics / tags
@@ -154,12 +154,15 @@ class BenchmarkService:
                     repos_data.append({
                         "name": r.get("name"),
                         "description": r.get("description", ""),
-                        "stars": r.get("stargazers_count", 0),
-                        "language": lang or "",
-                        "url": r.get("html_url", "")
+                        "stars": r.get("stars", r.get("stargazers_count", 0)),
+                        "language": "" if lang in ("General", "Unknown", None) else lang,
+                        "url": r.get("url", r.get("html_url", ""))
                     })
             except Exception as ge:
                 logger.warning(f"Could not fetch public GitHub repos for {handle}: {ge}")
+
+        if not await neo4j_client.ensure_connected():
+            raise RuntimeError("Graph database is unavailable; benchmark peer was not saved.")
 
         # Ingest into Neo4j
         cypher = """
@@ -174,7 +177,7 @@ class BenchmarkService:
             p.created_at = datetime()
         MERGE (u)-[:HAS_BENCHMARK_PEER]->(p)
         """
-        await neo4j_client.run_write_query(cypher, {
+        await neo4j_client.execute_query(cypher, {
             "user_id": user_id,
             "peer_id": peer_id,
             "name": display_name,
@@ -198,7 +201,8 @@ class BenchmarkService:
                 pr.url = $url
             MERGE (p)-[:BUILT]->(pr)
             """
-            await neo4j_client.run_write_query(repo_cypher, {
+            await neo4j_client.execute_query(repo_cypher, {
+                "user_id": user_id,
                 "peer_id": peer_id,
                 "repo_id": repo_id,
                 "name": repo["name"],
@@ -214,7 +218,7 @@ class BenchmarkService:
                 SET s.name = $skill_name
                 MERGE (pr)-[:USES]->(s)
                 """
-                await neo4j_client.run_write_query(skill_cypher, {
+                await neo4j_client.execute_query(skill_cypher, {
                     "repo_id": repo_id,
                     "skill_id": f"skill_{repo['language'].lower()}",
                     "skill_name": repo["language"]
@@ -258,7 +262,7 @@ class BenchmarkService:
                collect(DISTINCT ps.name) + collect(DISTINCT vs.name) AS skills,
                count(DISTINCT c) AS connections_count
         """
-        cand_res = await neo4j_client.run_read_query(candidate_cypher, {"user_id": user_id})
+        cand_res = await neo4j_client.execute_query(candidate_cypher, {"user_id": user_id})
         cand_data = cand_res[0] if cand_res else {}
 
         candidate_name = cand_data.get("name") or "Candidate"
@@ -296,7 +300,7 @@ class BenchmarkService:
                    collect(DISTINCT pr.primary_language) AS languages,
                    collect(DISTINCT ps.name) AS skills
             """
-            peer_res = await neo4j_client.run_read_query(peer_cypher, {"user_id": user_id, "peer_id": peer_id})
+            peer_res = await neo4j_client.execute_query(peer_cypher, {"user_id": user_id, "peer_id": peer_id})
             if peer_res and peer_res[0].get("name"):
                 pr = peer_res[0]
                 peer_name = pr.get("name") or ""
@@ -384,7 +388,7 @@ class BenchmarkService:
         OPTIONAL MATCH (p)-[:BUILT]->(pr:Project)
         DETACH DELETE p, pr
         """
-        await neo4j_client.run_write_query(cypher, {"user_id": user_id, "peer_id": peer_id})
+        await neo4j_client.execute_query(cypher, {"user_id": user_id, "peer_id": peer_id})
         return True
 
 benchmark_service = BenchmarkService()

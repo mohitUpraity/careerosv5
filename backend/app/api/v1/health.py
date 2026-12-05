@@ -9,15 +9,25 @@ router = APIRouter(tags=["System"])
 
 @router.get("/health")
 async def health_check():
-    neo4j_status = "connected" if neo4j_client.driver and neo4j_client.is_connected else "disconnected"
+    connected = await neo4j_client.ensure_connected()
+    neo4j_status = "connected" if connected and neo4j_client.driver and neo4j_client.is_connected else "disconnected"
+    uri_scheme = settings.NEO4J_URI.split("://", 1)[0] if "://" in (settings.NEO4J_URI or "") else ""
+    db_info: Dict[str, Any] = {
+        "neo4j": neo4j_status,
+        "supabase_configured": bool(settings.SUPABASE_URL),
+        "neo4j_config": {
+            "uri_scheme": uri_scheme,
+            "has_password": bool(settings.NEO4J_PASSWORD),
+            "database": settings.NEO4J_DATABASE or None,
+        },
+    }
+    if neo4j_status == "disconnected" and neo4j_client.last_error:
+        db_info["neo4j_error"] = neo4j_client.last_error
     return {
         "status": "online",
         "service": "CareerOS-v5 API Engine",
         "environment": settings.ENVIRONMENT,
-        "database": {
-            "neo4j": neo4j_status,
-            "supabase_configured": bool(settings.SUPABASE_URL)
-        }
+        "database": db_info,
     }
 
 @router.post("/health/wipe-database")
